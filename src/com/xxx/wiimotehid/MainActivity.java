@@ -4,6 +4,10 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.content.pm.PackageManager;
 import android.content.Intent;
+import android.content.Context;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
+import android.os.Build;
 import android.bluetooth.*;
 import android.widget.*;
 import android.view.MotionEvent;
@@ -21,8 +25,45 @@ public class MainActivity extends Activity implements SensorEventListener {
     private BluetoothDevice connectedDevice;
     private boolean registered;
     private boolean profileRequested;
+    private boolean syncModeActive;
+    private boolean pairingReceiverRegistered;
     private static final int REQUEST_DISCOVERABLE = 11;
     private final Executor executor = command -> runOnUiThread(command);
+    private final BroadcastReceiver pairingReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (!BluetoothDevice.ACTION_PAIRING_REQUEST.equals(intent.getAction())) return;
+            if (!syncModeActive) {
+                log("APPARIEMENT IGNORÉ : mode SYNC non activé");
+                return;
+            }
+            BluetoothDevice device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+            if (device == null) {
+                log("APPARIEMENT : appareil distant absent de la demande");
+                return;
+            }
+            int variant = intent.getIntExtra(BluetoothDevice.EXTRA_PAIRING_VARIANT, -1);
+            log("DEMANDE APPARIEMENT reçue — variante=" + variant +
+                " — appareil=" + maskedAddress(device.getAddress()));
+            if (variant != BluetoothDevice.PAIRING_VARIANT_PIN) {
+                log("PIN WIIMOTE : variante PIN attendue, réponse automatique non tentée");
+                return;
+            }
+            byte[] pin = reversedAddressBytes(device.getAddress());
+            if (pin == null) {
+                log("PIN WIIMOTE : adresse Bluetooth distante invalide");
+                return;
+            }
+            try {
+                boolean accepted = device.setPin(pin);
+                log("PIN SYNC calculé depuis l'adresse distante inversée : " +
+                    (accepted ? "réponse transmise à Android" : "réponse refusée"));
+            } catch (SecurityException e) {
+                log("PIN SYNC bloqué par Android : " + e.getMessage());
+            } catch (Exception e) {
+                log("PIN SYNC erreur : " + e.getClass().getSimpleName());
+            }
+        }
+    };
     private final byte[] buttons = new byte[2];
     private int ledMask;
     private int reportMode = WiiRemoteProtocol.MODE_BUTTONS;
@@ -44,6 +85,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(24, 24, 24, 24);
 
+        registerPairingReceiver();
         sensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);
         if (sensorManager != null) accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
 
@@ -74,10 +116,13 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (checkSelfPermission("android.permission.BLUETOOTH_CONNECT")
                 != PackageManager.PERMISSION_GRANTED ||
             checkSelfPermission("android.permission.BLUETOOTH_ADVERTISE")
+                != PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission("android.permission.BLUETOOTH_SCAN")
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] {
                 "android.permission.BLUETOOTH_CONNECT",
-                "android.permission.BLUETOOTH_ADVERTISE"
+                "android.permission.BLUETOOTH_ADVERTISE",
+                "android.permission.BLUETOOTH_SCAN"
             }, 10);
         } else {
             startTest();
@@ -89,9 +134,10 @@ public class MainActivity extends Activity implements SensorEventListener {
             String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if (requestCode == 10) {
-            if (results.length >= 2 &&
+            if (results.length >= 3 &&
                 results[0] == PackageManager.PERMISSION_GRANTED &&
-                results[1] == PackageManager.PERMISSION_GRANTED) {
+                results[1] == PackageManager.PERMISSION_GRANTED &&
+                results[2] == PackageManager.PERMISSION_GRANTED) {
                 startTest();
             } else {
                 log("AUTORISATIONS BLUETOOTH REFUSÉES");
@@ -156,6 +202,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             return;
         }
         try {
+            syncModeActive = true;
             if (connectedDevice != null) {
                 boolean disconnected = hid.disconnect(connectedDevice);
                 log("SYNC : demande de déconnexion HID — " +
@@ -188,6 +235,40 @@ public class MainActivity extends Activity implements SensorEventListener {
         } else {
             log("DÉTECTABILITÉ REFUSÉE OU ANNULÉE");
         }
+    }
+
+    private void registerPairingReceiver() {
+        if (pairingReceiverRegistered) return;
+        IntentFilter filter = new IntentFilter(BluetoothDevice.ACTION_PAIRING_REQUEST);
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(pairingReceiver, filter, Context.RECEIVER_EXPORTED);
+            } else {
+                registerReceiver(pairingReceiver, filter);
+            }
+            pairingReceiverRegistered = true;
+            log("ÉCOUTE APPARIEMENT Bluetooth activée");
+        } catch (Exception e) {
+            log("ÉCOUTE APPARIEMENT indisponible : " + e.getClass().getSimpleName());
+        }
+    }
+
+    private byte[] reversedAddressBytes(String address) {
+        if (address == null) return null;
+        String[] parts = address.split(":");
+        if (parts.length != 6) return null;
+        byte[] bytes = new byte[6];
+        try {
+            for (int i = 0; i < 6; i++) bytes[5 - i] = (byte) Integer.parseInt(parts[i], 16);
+            return bytes;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private String maskedAddress(String address) {
+        if (address == null || address.length() < 8) return "inconnue";
+        return "XX:XX:XX:XX:" + address.substring(address.length() - 5);
     }
 
     private void logLocalBluetoothState(String phase) {
@@ -489,6 +570,11 @@ public class MainActivity extends Activity implements SensorEventListener {
     @Override
     protected void onDestroy() {
         stopAccelerometer();
+        syncModeActive = false;
+        if (pairingReceiverRegistered) {
+            try { unregisterReceiver(pairingReceiver); } catch (Exception ignored) {}
+            pairingReceiverRegistered = false;
+        }
         if (hid != null) {
             try {
                 if (registered) hid.unregisterApp();
