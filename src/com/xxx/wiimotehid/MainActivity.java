@@ -262,8 +262,16 @@ public class MainActivity extends Activity {
 
     private void sendButtonsReport() {
         if (connectedDevice == null || hid == null || !registered) return;
-        byte[] payload = WiiRemoteProtocol.buttonsReport(buttons);
-        sendInputReport(connectedDevice, WiiRemoteProtocol.REPORT_INPUT_BUTTONS, payload);
+        if (reportMode == WiiRemoteProtocol.MODE_BUTTONS_ACCEL) {
+            byte[] payload = WiiRemoteProtocol.buttonsAccelerometerReport(
+                buttons, 0x80, 0x80, 0x80);
+            sendInputReport(connectedDevice,
+                WiiRemoteProtocol.MODE_BUTTONS_ACCEL, payload);
+        } else {
+            byte[] payload = WiiRemoteProtocol.buttonsReport(buttons);
+            sendInputReport(connectedDevice,
+                WiiRemoteProtocol.MODE_BUTTONS, payload);
+        }
     }
 
     private void handleOutputReport(BluetoothDevice device,
@@ -293,9 +301,11 @@ public class MainActivity extends Activity {
             log("STATUS_REQUEST → rapport 0x20 envoyé");
         } else if (reportId == WiiRemoteProtocol.REPORT_OUTPUT_MODE) {
             int requestedMode = data[1] & 0xFF;
-            if (WiiRemoteProtocol.inputPayloadLength(requestedMode) >= 0) {
+            if (requestedMode == WiiRemoteProtocol.MODE_BUTTONS ||
+                requestedMode == WiiRemoteProtocol.MODE_BUTTONS_ACCEL) {
                 reportMode = requestedMode;
                 log("MODE_REQUEST accepté : 0x" + hex(data[1]));
+                sendButtonsReport();
             } else {
                 log("MODE_REQUEST refusé : ID inconnu 0x" + hex(data[1]));
             }
