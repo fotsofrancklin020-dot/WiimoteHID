@@ -173,14 +173,11 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (requestCode != REQUEST_DISCOVERABLE) return;
         if (resultCode > 0) {
             log("DÉTECTABILITÉ ACCEPTÉE : durée accordée " + resultCode + " s");
-            try {
-                int mode = adapter != null ? adapter.getScanMode() : -1;
-                log("Mode Bluetooth après accord : " +
-                    (mode == BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE
-                        ? "CONNECTABLE + DÉTECTABLE" : "mode " + mode));
-            } catch (SecurityException e) {
-                log("Lecture du mode Bluetooth impossible : " + e.getMessage());
-            }
+            // Le résultat positif de l'activité système confirme la durée accordée.
+            // Ne pas appeler getScanMode() ici : Android 12+ exige BLUETOOTH_SCAN,
+            // permission inutile à notre flux HID/détectabilité et non demandée.
+            log("Confirmation Android : téléphone déclaré détectable pour " +
+                resultCode + " secondes");
         } else {
             log("DÉTECTABILITÉ REFUSÉE OU ANNULÉE");
         }
