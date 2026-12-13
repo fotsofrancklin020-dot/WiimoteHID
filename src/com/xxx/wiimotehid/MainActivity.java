@@ -74,13 +74,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (checkSelfPermission("android.permission.BLUETOOTH_CONNECT")
                 != PackageManager.PERMISSION_GRANTED ||
             checkSelfPermission("android.permission.BLUETOOTH_ADVERTISE")
-                != PackageManager.PERMISSION_GRANTED ||
-            checkSelfPermission("android.permission.BLUETOOTH_SCAN")
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] {
                 "android.permission.BLUETOOTH_CONNECT",
-                "android.permission.BLUETOOTH_ADVERTISE",
-                "android.permission.BLUETOOTH_SCAN"
+                "android.permission.BLUETOOTH_ADVERTISE"
             }, 10);
         } else {
             startTest();
@@ -94,9 +91,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (requestCode == 10) {
             if (results.length >= 2 &&
                 results[0] == PackageManager.PERMISSION_GRANTED &&
-                results[1] == PackageManager.PERMISSION_GRANTED &&
-                results.length >= 3 &&
-                results[2] == PackageManager.PERMISSION_GRANTED) {
+                results[1] == PackageManager.PERMISSION_GRANTED) {
                 startTest();
             } else {
                 log("AUTORISATIONS BLUETOOTH REFUSÉES");
@@ -207,15 +202,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             log("PHASE : " + phase);
             log("NOM LOCAL : " + adapter.getName());
 
-            BluetoothClass localClass = adapter.getBluetoothClass();
-            if (localClass != null) {
-                int major = localClass.getMajorDeviceClass();
-                log("CLASSE Bluetooth : major=0x" + Integer.toHexString(major) +
-                    " (" + majorClassName(major) + "), device=0x" +
-                    Integer.toHexString(localClass.getDeviceClass()));
-            } else {
-                log("CLASSE Bluetooth : indisponible");
-            }
+            log("CLASSE LOCALE : non exposée par l’API Android publique");
 
             int mode = adapter.getScanMode();
             String modeName = mode == BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE
@@ -230,21 +217,6 @@ public class MainActivity extends Activity implements SensorEventListener {
             log("DIAGNOSTIC BLUETOOTH : permission manquante — " + e.getMessage());
         } catch (Exception e) {
             log("DIAGNOSTIC BLUETOOTH : erreur — " + e);
-        }
-    }
-
-    private String majorClassName(int major) {
-        switch (major) {
-            case BluetoothClass.Device.Major.PHONE: return "PHONE";
-            case BluetoothClass.Device.Major.PERIPHERAL: return "PERIPHERAL";
-            case BluetoothClass.Device.Major.COMPUTER: return "COMPUTER";
-            case BluetoothClass.Device.Major.AUDIO_VIDEO: return "AUDIO_VIDEO";
-            case BluetoothClass.Device.Major.NETWORKING: return "NETWORKING";
-            case BluetoothClass.Device.Major.IMAGING: return "IMAGING";
-            case BluetoothClass.Device.Major.WEARABLE: return "WEARABLE";
-            case BluetoothClass.Device.Major.TOY: return "TOY";
-            case BluetoothClass.Device.Major.HEALTH: return "HEALTH";
-            default: return "OTHER";
         }
     }
 
