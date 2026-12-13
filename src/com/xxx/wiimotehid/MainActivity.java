@@ -124,8 +124,8 @@ public class MainActivity extends Activity {
             byte[] descriptor = WiiRemoteProtocol.createReportDescriptor();
             BluetoothHidDeviceAppSdpSettings settings =
                 new BluetoothHidDeviceAppSdpSettings(
-                    "Nintendo RVL-CNT-01",
-                    "Wii Remote compatible HID experiment",
+                    "WiimoteHID Experimental",
+                    "Experimental Wii Remote HID protocol",
                     "FRANKDEV BUILD",
                     (byte)(BluetoothHidDevice.SUBCLASS1_NONE |
                            BluetoothHidDevice.SUBCLASS2_GAMEPAD),
