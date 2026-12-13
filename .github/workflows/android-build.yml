@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/wii-remote-protocol-core
+      - feature/sync-pairing-diagnostics
   workflow_dispatch:
 
 permissions:
