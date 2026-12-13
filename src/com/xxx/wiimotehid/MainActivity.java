@@ -162,7 +162,7 @@ public class MainActivity extends Activity {
                             log("GET_REPORT : ID inconnu 0x" + hex(id));
                             return;
                         }
-                        if (bufferSize >= 0 && payload.length > bufferSize) {
+                        if (bufferSize > payload.length) {
                             payload = Arrays.copyOf(payload, bufferSize);
                         }
                         boolean ok = hid.replyReport(device, type, id, payload);
