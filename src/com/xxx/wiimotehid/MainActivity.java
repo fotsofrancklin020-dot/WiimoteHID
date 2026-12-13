@@ -6,10 +6,14 @@ import android.content.pm.PackageManager;
 import android.bluetooth.*;
 import android.widget.*;
 import android.view.MotionEvent;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import java.util.concurrent.Executor;
 import java.util.Arrays;
 
-public class MainActivity extends Activity {
+public class MainActivity extends Activity implements SensorEventListener {
     private TextView status;
     private BluetoothAdapter adapter;
     private BluetoothHidDevice hid;
@@ -20,6 +24,10 @@ public class MainActivity extends Activity {
     private final byte[] buttons = new byte[2];
     private int ledMask;
     private int reportMode = WiiRemoteProtocol.MODE_BUTTONS;
+    private SensorManager sensorManager;
+    private Sensor accelerometer;
+    private final int[] accel = {512, 512, 512};
+    private boolean sensorActive;
 
     private void log(String message) {
         runOnUiThread(() -> {
@@ -33,6 +41,9 @@ public class MainActivity extends Activity {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(24, 24, 24, 24);
+
+        sensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);
+        if (sensorManager != null) accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
 
         status = new TextView(this);
         status.setText("WiimoteHID — Protocole expérimental\nFRANKDEV BUILD\n");
@@ -163,9 +174,11 @@ public class MainActivity extends Activity {
                         log("Connexion HID : " + connectionName(state));
                         if (state == BluetoothProfile.STATE_CONNECTED) {
                             connectedDevice = device;
+                            startAccelerometer();
                             sendButtonsReport();
                         } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
                             connectedDevice = null;
+                            stopAccelerometer();
                         }
                     }
 
@@ -260,11 +273,51 @@ public class MainActivity extends Activity {
         sendButtonsReport();
     }
 
+    private void startAccelerometer() {
+        if (sensorManager == null || accelerometer == null || sensorActive) {
+            log("ACCÉLÉROMÈTRE indisponible ou déjà actif");
+            return;
+        }
+        sensorActive = sensorManager.registerListener(
+            this, accelerometer, SensorManager.SENSOR_DELAY_GAME);
+        log(sensorActive ? "ACCÉLÉROMÈTRE actif" : "ÉCHEC activation accéléromètre");
+    }
+
+    private void stopAccelerometer() {
+        if (sensorManager != null && sensorActive) {
+            sensorManager.unregisterListener(this, accelerometer);
+            sensorActive = false;
+            log("ACCÉLÉROMÈTRE arrêté");
+        }
+    }
+
+    @Override
+    public void onSensorChanged(SensorEvent event) {
+        if (event.sensor.getType() != Sensor.TYPE_ACCELEROMETER ||
+            event.values == null || event.values.length < 3) return;
+        // Android reports m/s² in device coordinates. Map +/-3g to 0..1023.
+        final float range = 3.0f * SensorManager.GRAVITY_EARTH;
+        for (int i = 0; i < 3; i++) {
+            float normalized = Math.max(-1.0f, Math.min(1.0f,
+                event.values[i] / range));
+            accel[i] = Math.max(0, Math.min(1023,
+                Math.round(512.0f + normalized * 511.0f)));
+        }
+        if (connectedDevice != null && reportMode == WiiRemoteProtocol.MODE_BUTTONS_ACCEL) {
+            sendButtonsReport();
+        }
+    }
+
+    @Override
+    public void onAccuracyChanged(Sensor sensor, int accuracy) {
+        log("Précision capteur : " + accuracy);
+    }
+
     private void sendButtonsReport() {
         if (connectedDevice == null || hid == null || !registered) return;
         if (reportMode == WiiRemoteProtocol.MODE_BUTTONS_ACCEL) {
             byte[] payload = WiiRemoteProtocol.buttonsAccelerometerReport(
-                buttons, 0x80, 0x80, 0x80);
+                buttons, accel[0], accel[1], accel[2]);
             sendInputReport(connectedDevice,
                 WiiRemoteProtocol.MODE_BUTTONS_ACCEL, payload);
         } else {
@@ -357,6 +410,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        stopAccelerometer();
         if (hid != null) {
             try {
                 if (registered) hid.unregisterApp();
