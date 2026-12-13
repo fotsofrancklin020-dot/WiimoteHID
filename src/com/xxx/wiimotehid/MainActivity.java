@@ -2,63 +2,42 @@ package com.xxx.wiimotehid;
 
 import android.app.Activity;
 import android.os.Bundle;
-import android.Manifest;
 import android.content.pm.PackageManager;
 import android.bluetooth.*;
 import android.widget.*;
-import android.view.View;
 import java.util.concurrent.Executor;
+import java.util.Arrays;
 
 public class MainActivity extends Activity {
     private TextView status;
     private BluetoothAdapter adapter;
     private BluetoothHidDevice hid;
+    private boolean registered;
+    private boolean profileRequested;
     private final Executor executor = command -> runOnUiThread(command);
-
-    private final byte[] descriptor = new byte[] {
-        (byte)0x05,(byte)0x01,
-        (byte)0x09,(byte)0x05,
-        (byte)0xA1,(byte)0x01,
-        (byte)0x05,(byte)0x09,
-        (byte)0x19,(byte)0x01,
-        (byte)0x29,(byte)0x08,
-        (byte)0x15,(byte)0x00,
-        (byte)0x25,(byte)0x01,
-        (byte)0x95,(byte)0x08,
-        (byte)0x75,(byte)0x01,
-        (byte)0x81,(byte)0x02,
-        (byte)0x05,(byte)0x01,
-        (byte)0x09,(byte)0x30,
-        (byte)0x09,(byte)0x31,
-        (byte)0x15,(byte)0x81,
-        (byte)0x25,(byte)0x7F,
-        (byte)0x75,(byte)0x08,
-        (byte)0x95,(byte)0x02,
-        (byte)0x81,(byte)0x02,
-        (byte)0xC0
-    };
+    private final byte[] buttons = new byte[2];
 
     private void log(String message) {
-        status.append("\n" + message);
+        runOnUiThread(() -> {
+            if (status != null) status.append("\n" + message);
+        });
     }
 
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
-
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(24,24,24,24);
+        layout.setPadding(24, 24, 24, 24);
 
         status = new TextView(this);
-        status.setText("Wiimote HID — Diagnostic Android\n");
+        status.setText("WiimoteHID — Protocole expérimental\nFRANKDEV BUILD\n");
         layout.addView(status);
 
         Button test = new Button(this);
-        test.setText("Tester le profil HID");
+        test.setText("Enregistrer le profil Wii Remote");
         layout.addView(test);
         setContentView(layout);
-
         test.setOnClickListener(v -> startTest());
 
         if (checkSelfPermission("android.permission.BLUETOOTH_CONNECT")
@@ -79,40 +58,40 @@ public class MainActivity extends Activity {
             String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if (requestCode == 10) {
-            if (results.length > 0 &&
-                results[0] == PackageManager.PERMISSION_GRANTED) {
+            if (results.length >= 2 &&
+                results[0] == PackageManager.PERMISSION_GRANTED &&
+                results[1] == PackageManager.PERMISSION_GRANTED) {
                 startTest();
             } else {
-                log("AUTORISATIONS REFUSÉES");
+                log("AUTORISATIONS BLUETOOTH REFUSÉES");
             }
         }
     }
 
     private void startTest() {
+        if (profileRequested) {
+            log("Demande de profil déjà effectuée");
+            return;
+        }
         try {
             adapter = BluetoothAdapter.getDefaultAdapter();
-
             if (adapter == null) {
                 log("ÉCHEC : Bluetooth absent");
                 return;
             }
-
             if (!adapter.isEnabled()) {
                 log("Bluetooth désactivé");
                 return;
             }
 
-            log("Bluetooth activé");
-            log("Demande du profil HID_DEVICE...");
-
+            profileRequested = true;
+            log("Bluetooth activé — demande HID_DEVICE");
             boolean requested = adapter.getProfileProxy(
                 this,
                 new BluetoothProfile.ServiceListener() {
                     @Override
-                    public void onServiceConnected(int profile,
-                            BluetoothProfile proxy) {
+                    public void onServiceConnected(int profile, BluetoothProfile proxy) {
                         if (profile != BluetoothProfile.HID_DEVICE) return;
-
                         hid = (BluetoothHidDevice) proxy;
                         log("PROFIL HID_DEVICE OBTENU");
                         registerHid();
@@ -121,28 +100,33 @@ public class MainActivity extends Activity {
                     @Override
                     public void onServiceDisconnected(int profile) {
                         hid = null;
+                        registered = false;
+                        profileRequested = false;
                         log("Service HID déconnecté");
                     }
                 },
                 BluetoothProfile.HID_DEVICE
             );
-
-            log("Demande acceptée : " + requested);
-
+            log("Demande de profil acceptée : " + requested);
+            if (!requested) profileRequested = false;
         } catch (SecurityException e) {
+            profileRequested = false;
             log("PERMISSION : " + e.getMessage());
         } catch (Exception e) {
+            profileRequested = false;
             log("ERREUR : " + e);
         }
     }
 
     private void registerHid() {
+        if (hid == null || registered) return;
         try {
+            byte[] descriptor = WiiRemoteProtocol.createReportDescriptor();
             BluetoothHidDeviceAppSdpSettings settings =
                 new BluetoothHidDeviceAppSdpSettings(
-                    "Wiimote HID Test",
-                    "Diagnostic Bluetooth HID",
-                    "XXX",
+                    "Nintendo RVL-CNT-01",
+                    "Wii Remote compatible HID experiment",
+                    "FRANKDEV BUILD",
                     (byte)(BluetoothHidDevice.SUBCLASS1_NONE |
                            BluetoothHidDevice.SUBCLASS2_GAMEPAD),
                     descriptor
@@ -153,22 +137,69 @@ public class MainActivity extends Activity {
                 new BluetoothHidDevice.Callback() {
                     @Override
                     public void onAppStatusChanged(
-                            BluetoothDevice device, boolean registered) {
-                        log(registered
-                            ? "SUCCÈS : application HID enregistrée"
+                            BluetoothDevice device, boolean isRegistered) {
+                        registered = isRegistered;
+                        log(isRegistered
+                            ? "HID APP ENREGISTRÉE — protocole expérimental actif"
                             : "ÉCHEC : enregistrement HID refusé");
                     }
 
                     @Override
                     public void onConnectionStateChanged(
                             BluetoothDevice device, int state) {
-                        log("État connexion HID : " + state);
+                        log("Connexion HID : " + connectionName(state));
+                    }
+
+                    @Override
+                    public void onGetReport(BluetoothDevice device, byte type,
+                            byte id, int bufferSize) {
+                        if (type != BluetoothHidDevice.REPORT_TYPE_INPUT) {
+                            log("GET_REPORT ignoré : type " + type);
+                            return;
+                        }
+                        byte[] payload = WiiRemoteProtocol.emptyInputReport(id & 0xFF);
+                        if (payload == null) {
+                            log("GET_REPORT : ID inconnu 0x" + hex(id));
+                            return;
+                        }
+                        if (bufferSize >= 0 && payload.length > bufferSize) {
+                            payload = Arrays.copyOf(payload, bufferSize);
+                        }
+                        boolean ok = hid.replyReport(device, type, id, payload);
+                        log("GET_REPORT 0x" + hex(id) + " → " +
+                            (ok ? "réponse envoyée" : "échec réponse"));
+                    }
+
+                    @Override
+                    public void onSetReport(BluetoothDevice device, byte type,
+                            byte id, byte[] data) {
+                        log("SET_REPORT type=" + type + " id=0x" + hex(id) +
+                            " data=" + bytesToHex(data));
+                        if (type == BluetoothHidDevice.REPORT_TYPE_OUTPUT) {
+                            handleOutputReport(device, id & 0xFF, data);
+                        }
+                    }
+
+                    @Override
+                    public void onInterruptData(BluetoothDevice device,
+                            byte reportId, byte[] data) {
+                        log("INTERRUPT_DATA id=0x" + hex(reportId) +
+                            " data=" + bytesToHex(data));
+                        handleOutputReport(device, reportId & 0xFF, data);
+                    }
+
+                    @Override
+                    public void onSetProtocol(BluetoothDevice device, byte protocol) {
+                        log("SET_PROTOCOL : " + (protocol == 0 ? "BOOT" : "REPORT"));
+                    }
+
+                    @Override
+                    public void onVirtualCableUnplug(BluetoothDevice device) {
+                        log("Virtual cable débranché");
                     }
                 }
             );
-
-            log("registerApp() accepté : " + accepted);
-
+            log("registerApp() : " + accepted);
         } catch (SecurityException e) {
             log("Permission HID : " + e.getMessage());
         } catch (Exception e) {
@@ -176,11 +207,59 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void handleOutputReport(BluetoothDevice device,
+            int reportId, byte[] data) {
+        if (!WiiRemoteProtocol.isKnownOutputReport(reportId)) {
+            log("Rapport sortant inconnu : 0x" + Integer.toHexString(reportId));
+            return;
+        }
+
+        if (reportId == WiiRemoteProtocol.REPORT_OUTPUT_STATUS_REQUEST) {
+            sendInputReport(device, WiiRemoteProtocol.REPORT_INPUT_STATUS,
+                WiiRemoteProtocol.statusReport(buttons, 0x02, 0, 0, 0xC0));
+        }
+
+        if (data != null && WiiRemoteProtocol.outputRequestsAcknowledgement(data)) {
+            sendInputReport(device, WiiRemoteProtocol.REPORT_INPUT_ACK,
+                WiiRemoteProtocol.acknowledgement(buttons, reportId, 0x00));
+        }
+    }
+
+    private void sendInputReport(BluetoothDevice device, int reportId, byte[] data) {
+        if (hid == null || !registered || data == null) return;
+        try {
+            boolean sent = hid.sendReport(device, reportId, data);
+            log("SEND_REPORT 0x" + Integer.toHexString(reportId) +
+                " : " + (sent ? "envoyé" : "refusé"));
+        } catch (SecurityException e) {
+            log("SEND_REPORT permission : " + e.getMessage());
+        }
+    }
+
+    private String connectionName(int state) {
+        if (state == BluetoothProfile.STATE_CONNECTED) return "CONNECTÉ";
+        if (state == BluetoothProfile.STATE_CONNECTING) return "CONNEXION";
+        if (state == BluetoothProfile.STATE_DISCONNECTED) return "DÉCONNECTÉ";
+        if (state == BluetoothProfile.STATE_DISCONNECTING) return "DÉCONNEXION";
+        return "ÉTAT " + state;
+    }
+
+    private String hex(byte value) {
+        return String.format("%02X", value & 0xFF);
+    }
+
+    private String bytesToHex(byte[] data) {
+        if (data == null || data.length == 0) return "(vide)";
+        StringBuilder out = new StringBuilder();
+        for (byte value : data) out.append(hex(value)).append(' ');
+        return out.toString().trim();
+    }
+
     @Override
     protected void onDestroy() {
         if (hid != null) {
             try {
-                hid.unregisterApp();
+                if (registered) hid.unregisterApp();
                 adapter.closeProfileProxy(BluetoothProfile.HID_DEVICE, hid);
             } catch (Exception ignored) {}
         }
