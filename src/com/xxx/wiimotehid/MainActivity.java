@@ -301,14 +301,7 @@ public class MainActivity extends Activity implements SensorEventListener {
 
             log("CLASSE LOCALE : non exposée par l’API Android publique");
 
-            int mode = adapter.getScanMode();
-            String modeName = mode == BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE
-                ? "CONNECTABLE_DISCOVERABLE"
-                : mode == BluetoothAdapter.SCAN_MODE_CONNECTABLE
-                    ? "CONNECTABLE"
-                    : mode == BluetoothAdapter.SCAN_MODE_NONE
-                        ? "NONE" : "INCONNU";
-            log("SCAN MODE RÉEL : " + modeName + " (" + mode + ")");
+            log("SCAN MODE : non interrogé (permission BLUETOOTH_SCAN volontairement absente)");
             log("======================================");
         } catch (SecurityException e) {
             log("DIAGNOSTIC BLUETOOTH : permission manquante — " + e.getMessage());
