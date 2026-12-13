@@ -74,10 +74,13 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (checkSelfPermission("android.permission.BLUETOOTH_CONNECT")
                 != PackageManager.PERMISSION_GRANTED ||
             checkSelfPermission("android.permission.BLUETOOTH_ADVERTISE")
+                != PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission("android.permission.BLUETOOTH_SCAN")
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] {
                 "android.permission.BLUETOOTH_CONNECT",
-                "android.permission.BLUETOOTH_ADVERTISE"
+                "android.permission.BLUETOOTH_ADVERTISE",
+                "android.permission.BLUETOOTH_SCAN"
             }, 10);
         } else {
             startTest();
@@ -91,7 +94,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (requestCode == 10) {
             if (results.length >= 2 &&
                 results[0] == PackageManager.PERMISSION_GRANTED &&
-                results[1] == PackageManager.PERMISSION_GRANTED) {
+                results[1] == PackageManager.PERMISSION_GRANTED &&
+                results.length >= 3 &&
+                results[2] == PackageManager.PERMISSION_GRANTED) {
                 startTest();
             } else {
                 log("AUTORISATIONS BLUETOOTH REFUSÉES");
@@ -184,8 +189,62 @@ public class MainActivity extends Activity implements SensorEventListener {
             // permission inutile à notre flux HID/détectabilité et non demandée.
             log("Fenêtre de détectabilité accordée : " + resultCode + " s");
             log("La Wii U doit maintenant initier la recherche et la connexion HID.");
+            logLocalBluetoothState("APRÈS AUTORISATION SYNC");
         } else {
             log("DÉTECTABILITÉ REFUSÉE OU ANNULÉE");
+        }
+    }
+
+    private void logLocalBluetoothState(String phase) {
+        try {
+            if (adapter == null) adapter = BluetoothAdapter.getDefaultAdapter();
+            if (adapter == null) {
+                log(phase + " : adaptateur Bluetooth absent");
+                return;
+            }
+
+            log("===== DIAGNOSTIC BLUETOOTH LOCAL =====");
+            log("PHASE : " + phase);
+            log("NOM LOCAL : " + adapter.getName());
+
+            BluetoothClass localClass = adapter.getBluetoothClass();
+            if (localClass != null) {
+                int major = localClass.getMajorDeviceClass();
+                log("CLASSE Bluetooth : major=0x" + Integer.toHexString(major) +
+                    " (" + majorClassName(major) + "), device=0x" +
+                    Integer.toHexString(localClass.getDeviceClass()));
+            } else {
+                log("CLASSE Bluetooth : indisponible");
+            }
+
+            int mode = adapter.getScanMode();
+            String modeName = mode == BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE
+                ? "CONNECTABLE_DISCOVERABLE"
+                : mode == BluetoothAdapter.SCAN_MODE_CONNECTABLE
+                    ? "CONNECTABLE"
+                    : mode == BluetoothAdapter.SCAN_MODE_NONE
+                        ? "NONE" : "INCONNU";
+            log("SCAN MODE RÉEL : " + modeName + " (" + mode + ")");
+            log("======================================");
+        } catch (SecurityException e) {
+            log("DIAGNOSTIC BLUETOOTH : permission manquante — " + e.getMessage());
+        } catch (Exception e) {
+            log("DIAGNOSTIC BLUETOOTH : erreur — " + e);
+        }
+    }
+
+    private String majorClassName(int major) {
+        switch (major) {
+            case BluetoothClass.Device.Major.PHONE: return "PHONE";
+            case BluetoothClass.Device.Major.PERIPHERAL: return "PERIPHERAL";
+            case BluetoothClass.Device.Major.COMPUTER: return "COMPUTER";
+            case BluetoothClass.Device.Major.AUDIO_VIDEO: return "AUDIO_VIDEO";
+            case BluetoothClass.Device.Major.NETWORKING: return "NETWORKING";
+            case BluetoothClass.Device.Major.IMAGING: return "IMAGING";
+            case BluetoothClass.Device.Major.WEARABLE: return "WEARABLE";
+            case BluetoothClass.Device.Major.TOY: return "TOY";
+            case BluetoothClass.Device.Major.HEALTH: return "HEALTH";
+            default: return "OTHER";
         }
     }
 
