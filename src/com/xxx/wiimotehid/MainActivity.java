@@ -16,6 +16,8 @@ public class MainActivity extends Activity {
     private boolean profileRequested;
     private final Executor executor = command -> runOnUiThread(command);
     private final byte[] buttons = new byte[2];
+    private int ledMask;
+    private int reportMode = WiiRemoteProtocol.MODE_BUTTONS;
 
     private void log(String message) {
         runOnUiThread(() -> {
@@ -224,15 +226,35 @@ public class MainActivity extends Activity {
         log("Rapport sortant reconnu : 0x" +
             Integer.toHexString(reportId) + " (" + expected + " octets)");
 
+        int commandFlags = data[0] & 0xFF;
+        boolean acknowledge = (commandFlags & 0x02) != 0;
+
         if (reportId == WiiRemoteProtocol.REPORT_OUTPUT_STATUS_REQUEST) {
-            log("STATUS_REQUEST reçu — réponse d'état non encore implémentée");
+            byte[] response = WiiRemoteProtocol.statusReport(
+                buttons, ledMask, 0, 0, 0xC0);
+            sendInputReport(device, WiiRemoteProtocol.REPORT_INPUT_STATUS, response);
+            log("STATUS_REQUEST → rapport 0x20 envoyé");
         } else if (reportId == WiiRemoteProtocol.REPORT_OUTPUT_MODE) {
-            log("MODE_REQUEST reçu — mode demandé : " +
-                (data.length > 1 ? "0x" + hex(data[1]) : "indisponible"));
+            int requestedMode = data[1] & 0xFF;
+            if (WiiRemoteProtocol.inputPayloadLength(requestedMode) >= 0) {
+                reportMode = requestedMode;
+                log("MODE_REQUEST accepté : 0x" + hex(data[1]));
+            } else {
+                log("MODE_REQUEST refusé : ID inconnu 0x" + hex(data[1]));
+            }
         } else if (reportId == WiiRemoteProtocol.REPORT_OUTPUT_LEDS) {
-            log("LED command reçue");
+            ledMask = commandFlags & 0xF0;
+            log("LED command reçue : masque 0x" + hex((byte) ledMask));
         } else if (reportId == WiiRemoteProtocol.REPORT_OUTPUT_RUMBLE) {
-            log("Rumble command reçue");
+            log("Rumble : " + ((commandFlags & 0x01) != 0 ? "ON" : "OFF"));
+        }
+
+        if (acknowledge) {
+            byte[] ack = WiiRemoteProtocol.acknowledgement(
+                buttons, reportId, 0x00);
+            sendInputReport(device, WiiRemoteProtocol.REPORT_INPUT_ACK, ack);
+            log("ACK 0x22 envoyé pour la commande 0x" +
+                Integer.toHexString(reportId));
         }
     }
 
