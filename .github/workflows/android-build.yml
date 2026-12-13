@@ -1,0 +1,101 @@
+name: Build WiimoteHID APK
+
+on:
+  push:
+    branches:
+      - feature/wii-remote-protocol-core
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compile and package APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Compile Java sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          ANDROID_JAR="$SDK_ROOT/platforms/android-35/android.jar"
+          mkdir -p build/classes build/dex dist
+          javac -source 8 -target 8 \
+            -classpath "$ANDROID_JAR" \
+            -d build/classes \
+            src/com/xxx/wiimotehid/*.java
+
+      - name: Convert classes to DEX
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          D8="$SDK_ROOT/build-tools/35.0.0/d8"
+          "$D8" --min-api 28 \
+            --lib "$SDK_ROOT/platforms/android-35/android.jar" \
+            --output build/dex \
+            build/classes/com/xxx/wiimotehid/*.class
+
+      - name: Package APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          AAPT2="$SDK_ROOT/build-tools/35.0.0/aapt2"
+          "$AAPT2" link \
+            -I "$SDK_ROOT/platforms/android-35/android.jar" \
+            --manifest src/AndroidManifest.xml \
+            --min-sdk-version 28 \
+            --target-sdk-version 31 \
+            --debug-mode \
+            -o build/unsigned.apk
+          zip -q -j build/unsigned.apk build/dex/classes.dex
+
+      - name: Sign APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          KEYSTORE="$RUNNER_TEMP/wiimote-build.jks"
+          keytool -genkeypair -noprompt \
+            -keystore "$KEYSTORE" \
+            -storepass "${KEYSTORE_PASSWORD}" \
+            -keypass "${KEYSTORE_PASSWORD}" \
+            -alias wiimote \
+            -keyalg RSA -keysize 2048 -validity 3650 \
+            -dname "CN=FRANKDEV BUILD, OU=Android, O=FRANKDEV BUILD, C=FR"
+          "$SDK_ROOT/build-tools/35.0.0/apksigner" sign \
+            --ks "$KEYSTORE" \
+            --ks-key-alias wiimote \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEYSTORE_PASSWORD \
+            --out dist/WiimoteHID.apk \
+            build/unsigned.apk
+          "$SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose dist/WiimoteHID.apk
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WiimoteHID-APK
+          path: dist/WiimoteHID.apk
+          if-no-files-found: error
+          retention-days: 14
