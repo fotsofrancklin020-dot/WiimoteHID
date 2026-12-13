@@ -108,17 +108,33 @@ public final class WiiRemoteProtocol {
         return report;
     }
 
-    /** 0x31 payload: two button bytes followed by X/Y/Z accelerometer bytes. */
+    /**
+     * 0x31 payload: core buttons plus 8-bit accelerometer MSBs.
+     * X low two bits occupy button byte 0 bits 5-6; Y/Z low bits
+     * occupy button byte 1 bits 4-5, as in the Wii Remote report format.
+     * Inputs are 10-bit values in the range 0..1023.
+     */
     public static byte[] buttonsAccelerometerReport(
             byte[] buttons, int accelX, int accelY, int accelZ) {
         byte[] report = new byte[5];
-        if (buttons != null) {
-            System.arraycopy(buttons, 0, report, 0, Math.min(2, buttons.length));
-        }
-        report[2] = (byte) clampByte(accelX);
-        report[3] = (byte) clampByte(accelY);
-        report[4] = (byte) clampByte(accelZ);
+        int b0 = buttons != null && buttons.length > 0 ? buttons[0] & 0xFF : 0;
+        int b1 = buttons != null && buttons.length > 1 ? buttons[1] & 0xFF : 0;
+        int x = clamp10(accelX);
+        int y = clamp10(accelY);
+        int z = clamp10(accelZ);
+
+        b0 = (b0 & 0x9F) | ((x & 0x03) << 5);
+        b1 = (b1 & 0xCF) | ((z & 0x01) << 5) | ((y & 0x01) << 4);
+        report[0] = (byte) b0;
+        report[1] = (byte) b1;
+        report[2] = (byte) (x >> 2);
+        report[3] = (byte) (y >> 2);
+        report[4] = (byte) (z >> 2);
         return report;
+    }
+
+    private static int clamp10(int value) {
+        return Math.max(0, Math.min(1023, value));
     }
 
     /** 0x20 status payload: buttons(2), flags, reserved(2), battery level. */
