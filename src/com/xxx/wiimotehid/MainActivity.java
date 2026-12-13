@@ -3,6 +3,7 @@ package com.xxx.wiimotehid;
 import android.app.Activity;
 import android.os.Bundle;
 import android.content.pm.PackageManager;
+import android.content.Intent;
 import android.bluetooth.*;
 import android.widget.*;
 import android.view.MotionEvent;
@@ -20,6 +21,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     private BluetoothDevice connectedDevice;
     private boolean registered;
     private boolean profileRequested;
+    private static final int REQUEST_DISCOVERABLE = 11;
     private final Executor executor = command -> runOnUiThread(command);
     private final byte[] buttons = new byte[2];
     private int ledMask;
@@ -50,8 +52,13 @@ public class MainActivity extends Activity implements SensorEventListener {
         layout.addView(status);
 
         Button test = new Button(this);
-        test.setText("Enregistrer le profil Wii Remote");
+        test.setText("Enregistrer le profil HID");
         layout.addView(test);
+
+        Button discoverable = new Button(this);
+        discoverable.setText("Rendre le téléphone détectable (120 s)");
+        layout.addView(discoverable);
+        discoverable.setOnClickListener(v -> requestDiscoverable());
         TextView controlsTitle = new TextView(this);
         controlsTitle.setText("\nCommandes Wii Remote — maintenir pour appuyer");
         layout.addView(controlsTitle);
@@ -139,6 +146,43 @@ public class MainActivity extends Activity implements SensorEventListener {
         } catch (Exception e) {
             profileRequested = false;
             log("ERREUR : " + e);
+        }
+    }
+
+
+    private void requestDiscoverable() {
+        if (hid == null || !registered) {
+            log("DÉTECTABILITÉ REFUSÉE : enregistrer d'abord le profil HID");
+            return;
+        }
+        try {
+            Intent intent = new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE);
+            intent.putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120);
+            log("Demande système de détectabilité Bluetooth (120 s)");
+            startActivityForResult(intent, REQUEST_DISCOVERABLE);
+        } catch (SecurityException e) {
+            log("DÉTECTABILITÉ : permission refusée — " + e.getMessage());
+        } catch (Exception e) {
+            log("DÉTECTABILITÉ : erreur — " + e);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_DISCOVERABLE) return;
+        if (resultCode > 0) {
+            log("DÉTECTABILITÉ ACCEPTÉE : durée accordée " + resultCode + " s");
+            try {
+                int mode = adapter != null ? adapter.getScanMode() : -1;
+                log("Mode Bluetooth après accord : " +
+                    (mode == BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE
+                        ? "CONNECTABLE + DÉTECTABLE" : "mode " + mode));
+            } catch (SecurityException e) {
+                log("Lecture du mode Bluetooth impossible : " + e.getMessage());
+            }
+        } else {
+            log("DÉTECTABILITÉ REFUSÉE OU ANNULÉE");
         }
     }
 
