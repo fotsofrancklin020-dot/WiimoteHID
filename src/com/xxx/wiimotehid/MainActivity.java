@@ -209,19 +209,30 @@ public class MainActivity extends Activity {
 
     private void handleOutputReport(BluetoothDevice device,
             int reportId, byte[] data) {
-        if (!WiiRemoteProtocol.isKnownOutputReport(reportId)) {
+        int expected = WiiRemoteProtocol.outputPayloadLength(reportId);
+        if (expected < 0) {
             log("Rapport sortant inconnu : 0x" + Integer.toHexString(reportId));
             return;
         }
-
-        if (reportId == WiiRemoteProtocol.REPORT_OUTPUT_STATUS_REQUEST) {
-            sendInputReport(device, WiiRemoteProtocol.REPORT_INPUT_STATUS,
-                WiiRemoteProtocol.statusReport(buttons, 0x02, 0, 0, 0xC0));
+        if (data == null || data.length != expected) {
+            log("Longueur incorrecte pour 0x" + Integer.toHexString(reportId) +
+                " : reçu " + (data == null ? 0 : data.length) +
+                ", attendu " + expected);
+            return;
         }
 
-        if (data != null && WiiRemoteProtocol.outputRequestsAcknowledgement(data)) {
-            sendInputReport(device, WiiRemoteProtocol.REPORT_INPUT_ACK,
-                WiiRemoteProtocol.acknowledgement(buttons, reportId, 0x00));
+        log("Rapport sortant reconnu : 0x" +
+            Integer.toHexString(reportId) + " (" + expected + " octets)");
+
+        if (reportId == WiiRemoteProtocol.REPORT_OUTPUT_STATUS_REQUEST) {
+            log("STATUS_REQUEST reçu — réponse d'état non encore implémentée");
+        } else if (reportId == WiiRemoteProtocol.REPORT_OUTPUT_MODE) {
+            log("MODE_REQUEST reçu — mode demandé : " +
+                (data.length > 1 ? "0x" + hex(data[1]) : "indisponible"));
+        } else if (reportId == WiiRemoteProtocol.REPORT_OUTPUT_LEDS) {
+            log("LED command reçue");
+        } else if (reportId == WiiRemoteProtocol.REPORT_OUTPUT_RUMBLE) {
+            log("Rumble command reçue");
         }
     }
 
