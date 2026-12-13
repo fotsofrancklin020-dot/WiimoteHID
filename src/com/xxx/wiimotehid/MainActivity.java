@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.content.pm.PackageManager;
 import android.bluetooth.*;
 import android.widget.*;
+import android.view.MotionEvent;
 import java.util.concurrent.Executor;
 import java.util.Arrays;
 
@@ -12,6 +13,7 @@ public class MainActivity extends Activity {
     private TextView status;
     private BluetoothAdapter adapter;
     private BluetoothHidDevice hid;
+    private BluetoothDevice connectedDevice;
     private boolean registered;
     private boolean profileRequested;
     private final Executor executor = command -> runOnUiThread(command);
@@ -39,6 +41,15 @@ public class MainActivity extends Activity {
         Button test = new Button(this);
         test.setText("Enregistrer le profil Wii Remote");
         layout.addView(test);
+        TextView controlsTitle = new TextView(this);
+        controlsTitle.setText("\nCommandes Wii Remote — maintenir pour appuyer");
+        layout.addView(controlsTitle);
+        addControlRow(layout, new String[] {"↑", "↓", "←", "→"},
+            new int[] {0x08, 0x04, 0x01, 0x02}, new int[] {0, 0, 0, 0});
+        addControlRow(layout, new String[] {"A", "B", "1", "2"},
+            new int[] {0x08, 0x04, 0x02, 0x01}, new int[] {1, 1, 1, 1});
+        addControlRow(layout, new String[] {"−", "+", "HOME"},
+            new int[] {0x10, 0x10, 0x80}, new int[] {1, 0, 1});
         setContentView(layout);
         test.setOnClickListener(v -> startTest());
 
@@ -150,6 +161,12 @@ public class MainActivity extends Activity {
                     public void onConnectionStateChanged(
                             BluetoothDevice device, int state) {
                         log("Connexion HID : " + connectionName(state));
+                        if (state == BluetoothProfile.STATE_CONNECTED) {
+                            connectedDevice = device;
+                            sendButtonsReport();
+                        } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
+                            connectedDevice = null;
+                        }
                     }
 
                     @Override
@@ -207,6 +224,46 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             log("Erreur inscription : " + e);
         }
+    }
+
+    private void addControlRow(LinearLayout parent, String[] labels,
+            int[] masks, int[] bytes) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < labels.length; i++) {
+            final int mask = masks[i];
+            final int index = bytes[i];
+            Button key = new Button(this);
+            key.setText(labels[i]);
+            row.addView(key, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            key.setOnTouchListener((view, event) -> {
+                int action = event.getAction();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    setButton(index, mask, true);
+                    return true;
+                }
+                if (action == MotionEvent.ACTION_UP ||
+                    action == MotionEvent.ACTION_CANCEL) {
+                    setButton(index, mask, false);
+                    return true;
+                }
+                return true;
+            });
+        }
+        parent.addView(row);
+    }
+
+    private void setButton(int index, int mask, boolean pressed) {
+        if (pressed) buttons[index] = (byte)(buttons[index] | mask);
+        else buttons[index] = (byte)(buttons[index] & ~mask);
+        sendButtonsReport();
+    }
+
+    private void sendButtonsReport() {
+        if (connectedDevice == null || hid == null || !registered) return;
+        byte[] payload = WiiRemoteProtocol.buttonsReport(buttons);
+        sendInputReport(connectedDevice, WiiRemoteProtocol.REPORT_INPUT_BUTTONS, payload);
     }
 
     private void handleOutputReport(BluetoothDevice device,
