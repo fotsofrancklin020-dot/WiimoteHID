@@ -8,6 +8,8 @@ import android.content.Context;
 import android.content.BroadcastReceiver;
 import android.content.IntentFilter;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.bluetooth.*;
 import android.widget.*;
 import android.view.MotionEvent;
@@ -27,6 +29,11 @@ public class MainActivity extends Activity implements SensorEventListener {
     private boolean profileRequested;
     private boolean syncModeActive;
     private boolean pairingReceiverRegistered;
+    private final Handler syncHandler = new Handler(Looper.getMainLooper());
+    private final Runnable endSyncWindow = () -> {
+        syncModeActive = false;
+        log("SYNC : fenêtre de 20 s terminée ; traitement automatique du PIN désactivé");
+    };
     private static final int REQUEST_DISCOVERABLE = 11;
     private final Executor executor = command -> runOnUiThread(command);
     private final BroadcastReceiver pairingReceiver = new BroadcastReceiver() {
@@ -42,13 +49,20 @@ public class MainActivity extends Activity implements SensorEventListener {
                 return;
             }
             int variant = intent.getIntExtra(BluetoothDevice.EXTRA_PAIRING_VARIANT, -1);
+            String remoteAddress;
+            try {
+                remoteAddress = device.getAddress();
+            } catch (SecurityException e) {
+                log("APPARIEMENT : accès à l’adresse distante refusé par Android");
+                return;
+            }
             log("DEMANDE APPARIEMENT reçue — variante=" + variant +
-                " — appareil=" + maskedAddress(device.getAddress()));
+                " — appareil=" + maskedAddress(remoteAddress));
             if (variant != BluetoothDevice.PAIRING_VARIANT_PIN) {
                 log("PIN WIIMOTE : variante PIN attendue, réponse automatique non tentée");
                 return;
             }
-            byte[] pin = reversedAddressBytes(device.getAddress());
+            byte[] pin = reversedAddressBytes(remoteAddress);
             if (pin == null) {
                 log("PIN WIIMOTE : adresse Bluetooth distante invalide");
                 return;
@@ -116,13 +130,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (checkSelfPermission("android.permission.BLUETOOTH_CONNECT")
                 != PackageManager.PERMISSION_GRANTED ||
             checkSelfPermission("android.permission.BLUETOOTH_ADVERTISE")
-                != PackageManager.PERMISSION_GRANTED ||
-            checkSelfPermission("android.permission.BLUETOOTH_SCAN")
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] {
                 "android.permission.BLUETOOTH_CONNECT",
-                "android.permission.BLUETOOTH_ADVERTISE",
-                "android.permission.BLUETOOTH_SCAN"
+                "android.permission.BLUETOOTH_ADVERTISE"
             }, 10);
         } else {
             startTest();
@@ -134,10 +145,9 @@ public class MainActivity extends Activity implements SensorEventListener {
             String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if (requestCode == 10) {
-            if (results.length >= 3 &&
+            if (results.length >= 2 &&
                 results[0] == PackageManager.PERMISSION_GRANTED &&
-                results[1] == PackageManager.PERMISSION_GRANTED &&
-                results[2] == PackageManager.PERMISSION_GRANTED) {
+                results[1] == PackageManager.PERMISSION_GRANTED) {
                 startTest();
             } else {
                 log("AUTORISATIONS BLUETOOTH REFUSÉES");
@@ -202,7 +212,8 @@ public class MainActivity extends Activity implements SensorEventListener {
             return;
         }
         try {
-            syncModeActive = true;
+            syncHandler.removeCallbacks(endSyncWindow);
+            syncModeActive = false;
             if (connectedDevice != null) {
                 boolean disconnected = hid.disconnect(connectedDevice);
                 log("SYNC : demande de déconnexion HID — " +
@@ -225,6 +236,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != REQUEST_DISCOVERABLE) return;
         if (resultCode > 0) {
+            syncModeActive = true;
+            syncHandler.removeCallbacks(endSyncWindow);
+            syncHandler.postDelayed(endSyncWindow, resultCode * 1000L);
             log("DÉTECTABILITÉ ACCEPTÉE : durée accordée " + resultCode + " s");
             // Le résultat positif de l'activité système confirme la durée accordée.
             // Ne pas appeler getScanMode() ici : Android 12+ exige BLUETOOTH_SCAN,
@@ -233,6 +247,8 @@ public class MainActivity extends Activity implements SensorEventListener {
             log("La Wii U doit maintenant initier la recherche et la connexion HID.");
             logLocalBluetoothState("APRÈS AUTORISATION SYNC");
         } else {
+            syncModeActive = false;
+            syncHandler.removeCallbacks(endSyncWindow);
             log("DÉTECTABILITÉ REFUSÉE OU ANNULÉE");
         }
     }
@@ -571,6 +587,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     protected void onDestroy() {
         stopAccelerometer();
         syncModeActive = false;
+        syncHandler.removeCallbacks(endSyncWindow);
         if (pairingReceiverRegistered) {
             try { unregisterReceiver(pairingReceiver); } catch (Exception ignored) {}
             pairingReceiverRegistered = false;
