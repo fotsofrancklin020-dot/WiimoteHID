@@ -324,6 +324,16 @@ public class MainActivity extends Activity implements SensorEventListener {
                     descriptor
                 );
 
+            for (String line : BluetoothIdentityDiagnostics.inspect(
+                    "WiimoteHID Experimental",
+                    "Experimental Wii Remote HID protocol",
+                    "FRANKDEV BUILD",
+                    (byte)(BluetoothHidDevice.SUBCLASS1_NONE |
+                           BluetoothHidDevice.SUBCLASS2_GAMEPAD),
+                    descriptor, Build.VERSION.SDK_INT)) {
+                log(line);
+            }
+
             boolean accepted = hid.registerApp(
                 settings, null, null, executor,
                 new BluetoothHidDevice.Callback() {
