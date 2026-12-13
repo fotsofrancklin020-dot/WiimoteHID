@@ -56,9 +56,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         layout.addView(test);
 
         Button discoverable = new Button(this);
-        discoverable.setText("Rendre le téléphone détectable (120 s)");
+        discoverable.setText("SYNC Wii U — détectable pendant 20 s");
         layout.addView(discoverable);
-        discoverable.setOnClickListener(v -> requestDiscoverable());
+        discoverable.setOnClickListener(v -> startSyncMode());
         TextView controlsTitle = new TextView(this);
         controlsTitle.setText("\nCommandes Wii Remote — maintenir pour appuyer");
         layout.addView(controlsTitle);
@@ -150,20 +150,26 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
 
-    private void requestDiscoverable() {
+    private void startSyncMode() {
         if (hid == null || !registered) {
-            log("DÉTECTABILITÉ REFUSÉE : enregistrer d'abord le profil HID");
+            log("SYNC IMPOSSIBLE : profil HID non enregistré");
             return;
         }
         try {
+            if (connectedDevice != null) {
+                boolean disconnected = hid.disconnect(connectedDevice);
+                log("SYNC : demande de déconnexion HID — " +
+                    (disconnected ? "envoyée" : "refusée"));
+            }
             Intent intent = new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE);
-            intent.putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120);
-            log("Demande système de détectabilité Bluetooth (120 s)");
+            intent.putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 20);
+            log("SYNC : demande de détectabilité Bluetooth pendant 20 s");
+            log("En attente : la Wii U doit lancer la recherche depuis son écran SYNC.");
             startActivityForResult(intent, REQUEST_DISCOVERABLE);
         } catch (SecurityException e) {
-            log("DÉTECTABILITÉ : permission refusée — " + e.getMessage());
+            log("SYNC : permission Bluetooth refusée — " + e.getMessage());
         } catch (Exception e) {
-            log("DÉTECTABILITÉ : erreur — " + e);
+            log("SYNC : erreur — " + e);
         }
     }
 
@@ -176,8 +182,8 @@ public class MainActivity extends Activity implements SensorEventListener {
             // Le résultat positif de l'activité système confirme la durée accordée.
             // Ne pas appeler getScanMode() ici : Android 12+ exige BLUETOOTH_SCAN,
             // permission inutile à notre flux HID/détectabilité et non demandée.
-            log("Confirmation Android : téléphone déclaré détectable pour " +
-                resultCode + " secondes");
+            log("Fenêtre de détectabilité accordée : " + resultCode + " s");
+            log("La Wii U doit maintenant initier la recherche et la connexion HID.");
         } else {
             log("DÉTECTABILITÉ REFUSÉE OU ANNULÉE");
         }
