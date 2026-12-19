@@ -31,15 +31,21 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Restore persistent signing key
-        if: ${{ secrets.WIIMOTEHID_KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_B64: ${{ secrets.WIIMOTEHID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.WIIMOTEHID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.WIIMOTEHID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.WIIMOTEHID_KEY_PASSWORD }}
         run: |
-          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/wiimotehid-release.jks"
-          echo "WIIMOTEHID_KEYSTORE_FILE=$RUNNER_TEMP/wiimotehid-release.jks" >> "$GITHUB_ENV"
-          echo "WIIMOTEHID_KEYSTORE_PASSWORD=${{ secrets.WIIMOTEHID_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
-          echo "WIIMOTEHID_KEY_ALIAS=${{ secrets.WIIMOTEHID_KEY_ALIAS }}" >> "$GITHUB_ENV"
-          echo "WIIMOTEHID_KEY_PASSWORD=${{ secrets.WIIMOTEHID_KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/wiimotehid-release.jks"
+            echo "WIIMOTEHID_KEYSTORE_FILE=$RUNNER_TEMP/wiimotehid-release.jks" >> "$GITHUB_ENV"
+            echo "WIIMOTEHID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "WIIMOTEHID_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "WIIMOTEHID_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "Persistent signing key not configured; using temporary debug key."
+          fi
       - name: Build debug APK
         run: gradle assembleDebug
       - name: Upload APK
