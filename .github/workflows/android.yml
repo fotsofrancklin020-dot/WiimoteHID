@@ -37,15 +37,19 @@ jobs:
           KEY_ALIAS: ${{ secrets.WIIMOTEHID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.WIIMOTEHID_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/wiimotehid-release.jks"
-            echo "WIIMOTEHID_KEYSTORE_FILE=$RUNNER_TEMP/wiimotehid-release.jks" >> "$GITHUB_ENV"
-            echo "WIIMOTEHID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "WIIMOTEHID_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-            echo "WIIMOTEHID_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
-          else
-            echo "Persistent signing key not configured; using temporary debug key."
+          set -euo pipefail
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Persistent signing secrets are incomplete. Configure all four WIIMOTEHID_* secrets."
+            exit 1
           fi
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/wiimotehid-release.jks"
+          test -s "$RUNNER_TEMP/wiimotehid-release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/wiimotehid-release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          echo "Persistent signing key successfully restored and validated."
+          echo "WIIMOTEHID_KEYSTORE_FILE=$RUNNER_TEMP/wiimotehid-release.jks" >> "$GITHUB_ENV"
+          echo "WIIMOTEHID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "WIIMOTEHID_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "WIIMOTEHID_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
       - name: Build debug APK
         run: gradle assembleDebug
       - name: Upload APK
