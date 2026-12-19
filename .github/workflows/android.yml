@@ -30,6 +30,16 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Restore persistent signing key
+        if: ${{ secrets.WIIMOTEHID_KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE_B64: ${{ secrets.WIIMOTEHID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/wiimotehid-release.jks"
+          echo "WIIMOTEHID_KEYSTORE_FILE=$RUNNER_TEMP/wiimotehid-release.jks" >> "$GITHUB_ENV"
+          echo "WIIMOTEHID_KEYSTORE_PASSWORD=${{ secrets.WIIMOTEHID_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+          echo "WIIMOTEHID_KEY_ALIAS=${{ secrets.WIIMOTEHID_KEY_ALIAS }}" >> "$GITHUB_ENV"
+          echo "WIIMOTEHID_KEY_PASSWORD=${{ secrets.WIIMOTEHID_KEY_PASSWORD }}" >> "$GITHUB_ENV"
       - name: Build debug APK
         run: gradle assembleDebug
       - name: Upload APK
