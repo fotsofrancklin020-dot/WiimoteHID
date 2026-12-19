@@ -1,188 +1,281 @@
 package com.xxx.wiimotehid;
 
-import android.app.Activity;
-import android.os.Bundle;
 import android.Manifest;
+import android.app.Activity;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothHidDevice;
+import android.bluetooth.BluetoothHidDeviceAppSdpSettings;
+import android.bluetooth.BluetoothProfile;
 import android.content.pm.PackageManager;
-import android.bluetooth.*;
-import android.widget.*;
-import android.view.View;
+import android.os.Bundle;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import java.util.concurrent.Executor;
 
 public class MainActivity extends Activity {
+    private static final int REQUEST_BLUETOOTH_PERMISSIONS = 41;
+
     private TextView status;
     private BluetoothAdapter adapter;
     private BluetoothHidDevice hid;
-    private final Executor executor = command -> runOnUiThread(command);
+    private boolean profileRequestPending;
+    private boolean appRegistered;
 
-    private final byte[] descriptor = new byte[] {
-        (byte)0x05,(byte)0x01,
-        (byte)0x09,(byte)0x05,
-        (byte)0xA1,(byte)0x01,
-        (byte)0x05,(byte)0x09,
-        (byte)0x19,(byte)0x01,
-        (byte)0x29,(byte)0x08,
-        (byte)0x15,(byte)0x00,
-        (byte)0x25,(byte)0x01,
-        (byte)0x95,(byte)0x08,
-        (byte)0x75,(byte)0x01,
-        (byte)0x81,(byte)0x02,
-        (byte)0x05,(byte)0x01,
-        (byte)0x09,(byte)0x30,
-        (byte)0x09,(byte)0x31,
-        (byte)0x15,(byte)0x81,
-        (byte)0x25,(byte)0x7F,
-        (byte)0x75,(byte)0x08,
-        (byte)0x95,(byte)0x02,
-        (byte)0x81,(byte)0x02,
-        (byte)0xC0
+    private final Executor mainExecutor = command -> runOnUiThread(command);
+
+    // Minimal generic gamepad descriptor for checking Android HID registration.
+    // It is NOT a Wii U Pro Controller descriptor.
+    private static final byte[] TEST_REPORT_DESCRIPTOR = new byte[] {
+        (byte) 0x05, (byte) 0x01, // Usage Page (Generic Desktop)
+        (byte) 0x09, (byte) 0x05, // Usage (Game Pad)
+        (byte) 0xA1, (byte) 0x01, // Collection (Application)
+        (byte) 0x05, (byte) 0x09, // Usage Page (Button)
+        (byte) 0x19, (byte) 0x01, // Usage Minimum (Button 1)
+        (byte) 0x29, (byte) 0x08, // Usage Maximum (Button 8)
+        (byte) 0x15, (byte) 0x00, // Logical Minimum (0)
+        (byte) 0x25, (byte) 0x01, // Logical Maximum (1)
+        (byte) 0x75, (byte) 0x01, // Report Size (1)
+        (byte) 0x95, (byte) 0x08, // Report Count (8)
+        (byte) 0x81, (byte) 0x02, // Input (Data, Variable, Absolute)
+        (byte) 0x05, (byte) 0x01, // Usage Page (Generic Desktop)
+        (byte) 0x09, (byte) 0x30, // Usage (X)
+        (byte) 0x09, (byte) 0x31, // Usage (Y)
+        (byte) 0x15, (byte) 0x81, // Logical Minimum (-127)
+        (byte) 0x25, (byte) 0x7F, // Logical Maximum (127)
+        (byte) 0x75, (byte) 0x08, // Report Size (8)
+        (byte) 0x95, (byte) 0x02, // Report Count (2)
+        (byte) 0x81, (byte) 0x02, // Input (Data, Variable, Absolute)
+        (byte) 0xC0              // End Collection
     };
 
     private void log(String message) {
-        status.append("\n" + message);
+        String time = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
+        status.append("\n[" + time + "] " + message);
+    }
+
+    private boolean hasBluetoothPermissions() {
+        return checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+                    == PackageManager.PERMISSION_GRANTED
+            && checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE)
+                    == PackageManager.PERMISSION_GRANTED;
     }
 
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
 
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(24,24,24,24);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(24, 24, 24, 24);
+
+        TextView heading = new TextView(this);
+        heading.setText("WiimoteHID — Diagnostic HID Android\nGalaxy A42 / Android 12");
+        heading.setTextSize(20);
+        root.addView(heading);
+
+        Button testButton = new Button(this);
+        testButton.setText("Tester le profil Bluetooth HID");
+        root.addView(testButton);
+
+        Button clearButton = new Button(this);
+        clearButton.setText("Effacer les résultats");
+        root.addView(clearButton);
 
         status = new TextView(this);
-        status.setText("Wiimote HID — Diagnostic Android\n");
-        layout.addView(status);
+        status.setTextIsSelectable(true);
+        status.setText("Diagnostic prêt. Appuie sur « Tester ».\n");
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(status);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
 
-        Button test = new Button(this);
-        test.setText("Tester le profil HID");
-        layout.addView(test);
-        setContentView(layout);
+        setContentView(root);
 
-        test.setOnClickListener(v -> startTest());
+        testButton.setOnClickListener(v -> startTest());
+        clearButton.setOnClickListener(v -> status.setText("Résultats effacés.\n"));
 
-        if (checkSelfPermission("android.permission.BLUETOOTH_CONNECT")
-                != PackageManager.PERMISSION_GRANTED ||
-            checkSelfPermission("android.permission.BLUETOOTH_ADVERTISE")
-                != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[] {
-                "android.permission.BLUETOOTH_CONNECT",
-                "android.permission.BLUETOOTH_ADVERTISE"
-            }, 10);
-        } else {
-            startTest();
-        }
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode,
-            String[] permissions, int[] results) {
-        super.onRequestPermissionsResult(requestCode, permissions, results);
-        if (requestCode == 10) {
-            if (results.length > 0 &&
-                results[0] == PackageManager.PERMISSION_GRANTED) {
-                startTest();
-            } else {
-                log("AUTORISATIONS REFUSÉES");
-            }
-        }
+        log("Android API " + android.os.Build.VERSION.SDK_INT);
+        log("Modèle : " + android.os.Build.MODEL);
     }
 
     private void startTest() {
+        if (!hasBluetoothPermissions()) {
+            log("Autorisations Bluetooth nécessaires : demande en cours.");
+            requestPermissions(new String[] {
+                Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.BLUETOOTH_ADVERTISE
+            }, REQUEST_BLUETOOTH_PERMISSIONS);
+            return;
+        }
+
         try {
             adapter = BluetoothAdapter.getDefaultAdapter();
-
             if (adapter == null) {
-                log("ÉCHEC : Bluetooth absent");
+                log("ÉCHEC : aucun adaptateur Bluetooth détecté.");
                 return;
             }
-
             if (!adapter.isEnabled()) {
-                log("Bluetooth désactivé");
+                log("Bluetooth désactivé. Active-le dans les paramètres puis recommence.");
+                return;
+            }
+            if (hid != null) {
+                log("Le proxy HID est déjà connecté.");
+                registerHidApp();
+                return;
+            }
+            if (profileRequestPending) {
+                log("Demande de profil HID déjà en cours.");
                 return;
             }
 
-            log("Bluetooth activé");
-            log("Demande du profil HID_DEVICE...");
+            profileRequestPending = true;
+            log("Bluetooth actif.");
+            log("Demande du profil HID_DEVICE (rôle périphérique)...");
 
-            boolean requested = adapter.getProfileProxy(
+            boolean accepted = adapter.getProfileProxy(
                 this,
                 new BluetoothProfile.ServiceListener() {
                     @Override
-                    public void onServiceConnected(int profile,
-                            BluetoothProfile proxy) {
-                        if (profile != BluetoothProfile.HID_DEVICE) return;
-
+                    public void onServiceConnected(int profile, BluetoothProfile proxy) {
+                        profileRequestPending = false;
+                        if (profile != BluetoothProfile.HID_DEVICE) {
+                            log("Profil inattendu reçu : " + profile);
+                            return;
+                        }
                         hid = (BluetoothHidDevice) proxy;
-                        log("PROFIL HID_DEVICE OBTENU");
-                        registerHid();
+                        log("SUCCÈS : proxy BluetoothHidDevice obtenu.");
+                        registerHidApp();
                     }
 
                     @Override
                     public void onServiceDisconnected(int profile) {
+                        profileRequestPending = false;
                         hid = null;
-                        log("Service HID déconnecté");
+                        appRegistered = false;
+                        log("Service HID déconnecté (profil " + profile + ").");
                     }
                 },
                 BluetoothProfile.HID_DEVICE
             );
-
-            log("Demande acceptée : " + requested);
-
+            log("getProfileProxy() a accepté la demande : " + accepted);
+            if (!accepted) {
+                profileRequestPending = false;
+                log("Le système n'a pas accepté la demande de proxy HID.");
+            }
         } catch (SecurityException e) {
-            log("PERMISSION : " + e.getMessage());
+            profileRequestPending = false;
+            log("AUTORISATION REFUSÉE : " + e.getMessage());
         } catch (Exception e) {
+            profileRequestPending = false;
             log("ERREUR : " + e);
         }
     }
 
-    private void registerHid() {
+    private void registerHidApp() {
+        if (hid == null) {
+            log("Impossible d'enregistrer : proxy HID indisponible.");
+            return;
+        }
+        if (appRegistered) {
+            log("Application de test déjà enregistrée.");
+            return;
+        }
+
         try {
             BluetoothHidDeviceAppSdpSettings settings =
                 new BluetoothHidDeviceAppSdpSettings(
-                    "Wiimote HID Test",
-                    "Diagnostic Bluetooth HID",
-                    "XXX",
-                    (byte)(BluetoothHidDevice.SUBCLASS1_NONE |
-                           BluetoothHidDevice.SUBCLASS2_GAMEPAD),
-                    descriptor
+                    "WiimoteHID Diagnostic",
+                    "Generic Bluetooth HID capability test",
+                    "FRANKDEV BUILD",
+                    (byte) (BluetoothHidDevice.SUBCLASS1_NONE
+                        | BluetoothHidDevice.SUBCLASS2_GAMEPAD),
+                    TEST_REPORT_DESCRIPTOR
                 );
 
             boolean accepted = hid.registerApp(
-                settings, null, null, executor,
+                settings,
+                null,
+                null,
+                mainExecutor,
                 new BluetoothHidDevice.Callback() {
                     @Override
-                    public void onAppStatusChanged(
-                            BluetoothDevice device, boolean registered) {
+                    public void onAppStatusChanged(BluetoothDevice pluggedDevice,
+                                                   boolean registered) {
+                        appRegistered = registered;
                         log(registered
-                            ? "SUCCÈS : application HID enregistrée"
-                            : "ÉCHEC : enregistrement HID refusé");
+                            ? "SUCCÈS : Android a enregistré l'application HID."
+                            : "ÉCHEC : Android signale que l'application HID n'est pas enregistrée.");
+                        if (pluggedDevice != null) {
+                            log("Périphérique associé : " + pluggedDevice.getName());
+                        }
                     }
 
                     @Override
-                    public void onConnectionStateChanged(
-                            BluetoothDevice device, int state) {
+                    public void onConnectionStateChanged(BluetoothDevice device, int state) {
                         log("État connexion HID : " + state);
+                    }
+
+                    @Override
+                    public void onGetReport(BluetoothDevice device, byte type,
+                                            byte id, int bufferSize) {
+                        log("onGetReport : type=" + type + ", id=" + id
+                            + ", taille=" + bufferSize);
+                    }
+
+                    @Override
+                    public void onSetReport(BluetoothDevice device, byte type,
+                                            byte id, byte[] data) {
+                        log("onSetReport : type=" + type + ", id=" + id
+                            + ", octets=" + (data == null ? 0 : data.length));
+                    }
+
+                    @Override
+                    public void onInterruptData(BluetoothDevice device, byte reportId,
+                                                byte[] data) {
+                        log("Données HID reçues : reportId=" + reportId
+                            + ", octets=" + (data == null ? 0 : data.length));
                     }
                 }
             );
-
-            log("registerApp() accepté : " + accepted);
-
+            log("registerApp() a accepté la demande : " + accepted);
+            log("Attente du résultat asynchrone onAppStatusChanged().");
         } catch (SecurityException e) {
-            log("Permission HID : " + e.getMessage());
+            log("AUTORISATION REFUSÉE pendant registerApp() : " + e.getMessage());
         } catch (Exception e) {
-            log("Erreur inscription : " + e);
+            log("ERREUR registerApp() : " + e);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_BLUETOOTH_PERMISSIONS) {
+            if (hasBluetoothPermissions()) {
+                log("Autorisations Bluetooth accordées.");
+                startTest();
+            } else {
+                log("AUTORISATIONS INSUFFISANTES : CONNECT et ADVERTISE sont nécessaires.");
+            }
         }
     }
 
     @Override
     protected void onDestroy() {
-        if (hid != null) {
+        if (hid != null && hasBluetoothPermissions()) {
             try {
-                hid.unregisterApp();
+                if (appRegistered) hid.unregisterApp();
                 adapter.closeProfileProxy(BluetoothProfile.HID_DEVICE, hid);
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+                // Activity shutdown; nothing else to do.
+            }
         }
         super.onDestroy();
     }
