@@ -8,6 +8,7 @@ import android.bluetooth.BluetoothHidDevice;
 import android.bluetooth.BluetoothHidDeviceAppSdpSettings;
 import android.bluetooth.BluetoothProfile;
 import android.content.pm.PackageManager;
+import android.content.Intent;
 import android.os.Bundle;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -84,6 +85,10 @@ public class MainActivity extends Activity {
         testButton.setText("Tester le profil Bluetooth HID");
         root.addView(testButton);
 
+        Button discoverButton = new Button(this);
+        discoverButton.setText("Rendre le téléphone détectable (5 minutes)");
+        root.addView(discoverButton);
+
         Button clearButton = new Button(this);
         clearButton.setText("Effacer les résultats");
         root.addView(clearButton);
@@ -99,10 +104,36 @@ public class MainActivity extends Activity {
         setContentView(root);
 
         testButton.setOnClickListener(v -> startTest());
+        discoverButton.setOnClickListener(v -> requestDiscoverable());
         clearButton.setOnClickListener(v -> status.setText("Résultats effacés.\n"));
 
         log("Android API " + android.os.Build.VERSION.SDK_INT);
         log("Modèle : " + android.os.Build.MODEL);
+    }
+
+    private void requestDiscoverable() {
+        if (!hasBluetoothPermissions()) {
+            log("Autorisation Bluetooth manquante : appuie d'abord sur Tester.");
+            return;
+        }
+        try {
+            Intent intent = new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE);
+            intent.putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 300);
+            log("Demande d'activation de la visibilité Bluetooth pendant 300 secondes...");
+            startActivity(intent);
+        } catch (Exception e) {
+            log("Impossible d'ouvrir la demande de visibilité : " + e);
+        }
+    }
+
+    private String connectionStateName(int state) {
+        switch (state) {
+            case BluetoothProfile.STATE_DISCONNECTED: return "DÉCONNECTÉ";
+            case BluetoothProfile.STATE_CONNECTING: return "CONNEXION EN COURS";
+            case BluetoothProfile.STATE_CONNECTED: return "CONNECTÉ";
+            case BluetoothProfile.STATE_DISCONNECTING: return "DÉCONNEXION EN COURS";
+            default: return "INCONNU (" + state + ")";
+        }
     }
 
     private void startTest() {
@@ -219,7 +250,18 @@ public class MainActivity extends Activity {
 
                     @Override
                     public void onConnectionStateChanged(BluetoothDevice device, int state) {
-                        log("État connexion HID : " + state);
+                        String name = "nom indisponible";
+                        String address = "adresse indisponible";
+                        try {
+                            if (device != null) {
+                                if (device.getName() != null) name = device.getName();
+                                address = device.getAddress();
+                            }
+                        } catch (SecurityException e) {
+                            log("Permission insuffisante pour lire les détails du périphérique.");
+                        }
+                        log("CONNEXION HID : " + connectionStateName(state));
+                        log("Périphérique : " + name + " / " + address);
                     }
 
                     @Override
