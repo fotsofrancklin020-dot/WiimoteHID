@@ -1,0 +1,28 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.xxx.wiimotehid'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.xxx.wiimotehid'
+        minSdk 28
+        targetSdk 32
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile '../src/AndroidManifest.xml'
+            java.srcDirs = ['../src']
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
