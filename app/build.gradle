@@ -14,6 +14,25 @@ android {
         versionName '0.1.0'
     }
 
+    // Use the same persistent signing key for every diagnostic APK when
+    // GitHub Actions secrets are configured. Until then, Android's default
+    // ephemeral debug key is used.
+    if (System.getenv('WIIMOTEHID_KEYSTORE_FILE')) {
+        signingConfigs {
+            stableDebug {
+                storeFile file(System.getenv('WIIMOTEHID_KEYSTORE_FILE'))
+                storePassword System.getenv('WIIMOTEHID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('WIIMOTEHID_KEY_ALIAS')
+                keyPassword System.getenv('WIIMOTEHID_KEY_PASSWORD')
+            }
+        }
+        buildTypes {
+            debug {
+                signingConfig signingConfigs.stableDebug
+            }
+        }
+    }
+
     sourceSets {
         main {
             manifest.srcFile '../src/AndroidManifest.xml'
